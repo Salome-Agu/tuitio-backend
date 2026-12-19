@@ -52,9 +52,9 @@ func TestSecurityHeadersSet(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	cases := map[string]string{
-		"X-Content-Type-Options": "nosniff",
-		"Referrer-Policy":        "no-referrer",
-		"X-Frame-Options":        "DENY",
+		"X-Content-Type-Options":  "nosniff",
+		"Referrer-Policy":         "no-referrer",
+		"X-Frame-Options":         "DENY",
 		"Content-Security-Policy": "default-src 'none'",
 	}
 	for header, want := range cases {
