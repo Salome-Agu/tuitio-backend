@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/tetedu/tuitio-backend/internal/config"
 )
@@ -23,12 +24,44 @@ type ctxKey int
 
 const requestIDKey ctxKey = iota
 
+// ParseLevel maps a string to a slog.Level. Recognised values (case-insensitive):
+// debug, info, warn, error. Anything else defaults to info.
+func ParseLevel(s string) slog.Level {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
+// LevelVar is the process-wide atomic level. Changing it adjusts verbosity
+// without a restart: the service re-reads LOG_LEVEL on SIGHUP (Unix) or on
+// any env change that reaches a reload path.
+var LevelVar atomic.Value
+
+func init() {
+	var lv slog.LevelVar
+	lv.Set(ParseLevel(os.Getenv("LOG_LEVEL")))
+	LevelVar.Store(&lv)
+}
+
+// SetLevel changes the runtime log level atomically.
+func SetLevel(l slog.Level) {
+	LevelVar.Load().(*slog.LevelVar).Set(l)
+}
+
 // New builds a *slog.Logger from a LOG_FORMAT value. "json" selects the JSON
 // handler; anything else (including empty) selects the human-readable text
 // handler. Every record is run through a handler that injects the request id
-// from the context.
+// from the context. The level is controlled by the process-wide LevelVar so it
+// can be changed at runtime.
 func New(format string) *slog.Logger {
-	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
+	opts := &slog.HandlerOptions{Level: LevelVar.Load().(*slog.LevelVar)}
 	var h slog.Handler
 	if strings.EqualFold(format, "json") {
 		h = slog.NewJSONHandler(os.Stderr, opts)
@@ -109,5 +142,8 @@ func LogConfig(ctx context.Context, c config.Config) {
 		"host", c.Host,
 		"allowed_origins", len(c.AllowedOrigins),
 		"database_url_set", c.DatabaseURL != "",
+		"db_max_conns", c.DBMaxConns,
+		"db_max_conn_lifetime_seconds", c.DBMaxConnLifetimeSeconds,
+		"log_level", LevelVar.Load().(*slog.LevelVar).Level().String(),
 	)
 }
