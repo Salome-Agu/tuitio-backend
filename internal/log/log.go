@@ -15,7 +15,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/tetedu/tuitio-backend/internal/config"
 )
@@ -39,29 +38,32 @@ func ParseLevel(s string) slog.Level {
 	}
 }
 
-// LevelVar is the process-wide atomic level. Changing it adjusts verbosity
-// without a restart: the service re-reads LOG_LEVEL on SIGHUP (Unix) or on
-// any env change that reaches a reload path.
-var LevelVar atomic.Value
+// levelVar is the process-wide atomic level. slog.LevelVar is already safe for
+// concurrent use, so no extra synchronisation is needed. Changing it adjusts
+// verbosity without a restart: the service re-reads LOG_LEVEL on SIGHUP.
+var levelVar slog.LevelVar
 
 func init() {
-	var lv slog.LevelVar
-	lv.Set(ParseLevel(os.Getenv("LOG_LEVEL")))
-	LevelVar.Store(&lv)
+	levelVar.Set(ParseLevel(os.Getenv("LOG_LEVEL")))
 }
 
 // SetLevel changes the runtime log level atomically.
 func SetLevel(l slog.Level) {
-	LevelVar.Load().(*slog.LevelVar).Set(l)
+	levelVar.Set(l)
+}
+
+// Level returns the current runtime log level.
+func Level() slog.Level {
+	return levelVar.Level()
 }
 
 // New builds a *slog.Logger from a LOG_FORMAT value. "json" selects the JSON
 // handler; anything else (including empty) selects the human-readable text
 // handler. Every record is run through a handler that injects the request id
-// from the context. The level is controlled by the process-wide LevelVar so it
+// from the context. The level is controlled by the process-wide levelVar so it
 // can be changed at runtime.
 func New(format string) *slog.Logger {
-	opts := &slog.HandlerOptions{Level: LevelVar.Load().(*slog.LevelVar)}
+	opts := &slog.HandlerOptions{Level: &levelVar}
 	var h slog.Handler
 	if strings.EqualFold(format, "json") {
 		h = slog.NewJSONHandler(os.Stderr, opts)
@@ -144,6 +146,6 @@ func LogConfig(ctx context.Context, c config.Config) {
 		"database_url_set", c.DatabaseURL != "",
 		"db_max_conns", c.DBMaxConns,
 		"db_max_conn_lifetime_seconds", c.DBMaxConnLifetimeSeconds,
-		"log_level", LevelVar.Load().(*slog.LevelVar).Level().String(),
+		"log_level", levelVar.Level().String(),
 	)
 }

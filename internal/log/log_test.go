@@ -132,11 +132,10 @@ func TestParseLevelValues(t *testing.T) {
 func TestSetLevelChangesVerbosityAtRuntime(t *testing.T) {
 	old := Default()
 	defer SetDefault(old)
-	oldLevel := LevelVar.Load().(*slog.LevelVar).Level()
+	oldLevel := Level()
 	defer SetLevel(oldLevel)
 
 	var buf bytes.Buffer
-	// Redirect stderr to capture New() output.
 	origStderr := os.Stderr
 	r, w, _ := os.Pipe()
 	os.Stderr = w
